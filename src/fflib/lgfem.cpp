@@ -56,6 +56,7 @@
 
 #include "lex.hpp"
 #include "lgfem.hpp"
+#include "ffad.hpp"
 #include "lgmesh3.hpp"
 #include "lgsolver.hpp"
 #include "problem.hpp"
@@ -5569,6 +5570,15 @@ AnyType Convect::eval3(
   return r;
 }
 
+template< class K > inline bool AdFePointSet(AdDesc &, Expression, Expression, Expression, K *) { return false; }
+inline bool AdFePointSet(AdDesc &d, Expression a, Expression b, Expression c, double *) {
+  d.kind = AdDesc::FEPOINT;
+  d.a = a;
+  d.b = b;
+  d.c = c;
+  return true;
+}
+
 template< class K >
 class Op3_pfe2K : public ternary_function< pair< FEbase< K, v_fes > *, int >, R, R, K > {
  public:
@@ -5578,6 +5588,7 @@ class Op3_pfe2K : public ternary_function< pair< FEbase< K, v_fes > *, int >, R,
     Op(Expression aa, Expression bb, Expression cc)
       : a(aa), b(bb), c(cc) { /*cout << "Op3_pfe2K" << endl;*/
     }
+    bool AdDescribe(AdDesc &d) const { return AdFePointSet(d, a, b, c, (K *)nullptr); }   // automatic differentiation (ffad.cpp)
     AnyType operator( )(Stack s) const {
       R xx(GetAny< R >((*b)(s)));
       R yy(GetAny< R >((*c)(s)));
@@ -7026,6 +7037,7 @@ void init_lgfem( ) {
 
   // bof
   Global.Add("dx", "(", new E_F1_funcT< double, pfer >(pfer2R< R, op_dx >));
+  ff_ad_register_fem(); // u_p: derivative of a FE function with respect to a paramderiv parameter
   Global.Add("dy", "(", new E_F1_funcT< double, pfer >(pfer2R< R, op_dy >));
   Global.Add("dxx", "(", new E_F1_funcT< double, pfer >(pfer2R< R, op_dxx >));
   Global.Add("dyy", "(", new E_F1_funcT< double, pfer >(pfer2R< R, op_dyy >));

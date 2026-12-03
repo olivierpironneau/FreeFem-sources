@@ -105,6 +105,35 @@ class OneOperator;
 
 typedef  E_F0  *  Expression; // [[E_F0]]
 
+// ---- automatic differentiation (ffad.cpp) -------------------------------
+// An expression node can describe itself to the AD walker (E_F0::AdDescribe):
+// what kind of scalar operation it is and which sub-expressions it combines.
+// Nodes that do not override it are treated as opaque numbers.
+struct AdDesc {
+  enum Kind { NONE=0, CONST, ADD, SUB, MUL, DIV, POW, NEG, FUNC1, FUNC2, FUNC1S, FEPOINT };
+  int kind;
+  Expression a,b,c;   // operands (FEPOINT: a = the function, b,c = the coordinates)
+  int ta,tb;          // operand value type: 1 double, 2 long/bool, 0 other
+  const void *fn;     // function pointer for FUNC1 / FUNC2 / FUNC1S
+  double value;       // CONST
+  AdDesc():kind(NONE),a(nullptr),b(nullptr),c(nullptr),ta(0),tb(0),fn(nullptr),value(0) {}
+};
+template<class T> struct AdTypeOf { enum { v = 0 }; };
+template<> struct AdTypeOf<double> { enum { v = 1 }; };
+template<> struct AdTypeOf<long>   { enum { v = 2 }; };
+template<> struct AdTypeOf<bool>   { enum { v = 2 }; };
+template<class C> struct AdKindOf { enum { v = 0 }; };   // specialised in Operator.hpp
+template<class F> inline bool AdSetF1(AdDesc &,F) { return false; }
+inline bool AdSetF1(AdDesc &d,double (*f)(double)) { d.kind=AdDesc::FUNC1; d.fn=(const void*)f; return true; }
+inline bool AdSetF1(AdDesc &d,double (*f)(const double &)) { d.kind=AdDesc::FUNC1; d.fn=(const void*)f; return true; }
+template<class F> inline bool AdSetF2(AdDesc &,F) { return false; }
+inline bool AdSetF2(AdDesc &d,double (*f)(double,double)) { d.kind=AdDesc::FUNC2; d.fn=(const void*)f; return true; }
+inline bool AdSetF2(AdDesc &d,double (*f)(const double &,const double &)) { d.kind=AdDesc::FUNC2; d.fn=(const void*)f; return true; }
+template<class R> inline bool AdSetConst(AdDesc &,const R &) { return false; }
+inline bool AdSetConst(AdDesc &d,const double &v) { d.kind=AdDesc::CONST; d.value=v; return true; }
+inline bool AdSetConst(AdDesc &d,const long &v) { d.kind=AdDesc::CONST; d.value=(double)v; return true; }
+inline bool AdSetConst(AdDesc &d,const bool &v) { d.kind=AdDesc::CONST; d.value=v?1.:0.; return true; }
+
 class AC_F0;
 class basicAC_F0;
 typedef complex<double> Complex;
@@ -402,6 +431,7 @@ class E_F0 :public CodeAlloc
     virtual bool Zero() const {return false;} //
     virtual E_F0 * right_E_F0() const { return nullptr;}
     virtual bool ReadOnly() const { return true;} // the expression do not change the memory     
+    virtual bool AdDescribe(AdDesc &) const { return false; } // automatic differentiation, see ffad.cpp
     virtual ~E_F0() {}
     virtual int compare (const E_F0 *t) const { int r= (t==this) ? 0 : ( ( this<t) ?-1 : 1);
      //cout << "cmp " <<  typeid(*this).name() << r << endl; 
@@ -962,6 +992,7 @@ template<class R,class TA0,bool RO=true>
   bool EvaluableWithOutStack() const 
       {return a->EvaluableWithOutStack();} // 
   bool MeshIndependent() const {return a->MeshIndependent();} // 
+  bool AdDescribe(AdDesc &d) const { d.a=a; d.ta=AdTypeOf<A0>::v; return AdSetF1(d,f); }
   bool ReadOnly() const { return RO  ;}     
   int compare (const E_F0 *t) const { 
      int rr;
@@ -1036,6 +1067,7 @@ template<class R,class TA0,class TA1>
       {return a0->EvaluableWithOutStack() && a1->EvaluableWithOutStack();} // 
    bool MeshIndependent() const 
       {return a0->MeshIndependent() && a1->MeshIndependent();} // 
+  bool AdDescribe(AdDesc &d) const { d.a=a0; d.b=a1; d.ta=AdTypeOf<A0>::v; d.tb=AdTypeOf<A1>::v; return AdSetF2(d,f); }
   int compare (const E_F0 *t) const { 
      int rr;
     // cout << "cmp " << typeid(*this).name() << " and " << typeid(t).name() << endl;
@@ -1088,6 +1120,7 @@ template<class R,class A0>
   E_F_F0_(func ff,Expression aa) : f(ff),a(aa) {}
   AnyType operator()(Stack s)  const 
     {return SetAny<R>(f(GetAny<A0>( (*a)(s) )));}  
+  bool AdDescribe(AdDesc &d) const { d.a=a; d.ta=AdTypeOf<A0>::v; return AdSetF1(d,f); }
    bool EvaluableWithOutStack() const 
       {return a->EvaluableWithOutStack() ;} // 
    bool MeshIndependent() const 
@@ -1133,6 +1166,7 @@ template<class R,class A0,class A1,class E=E_F0>
     : f(ff),a0(aa0),a1(aa1) {}
   AnyType operator()(Stack s)  const 
     {return SetAny<R>( f( GetAny<A0>((*a0)(s)) , GetAny<A1>((*a1)(s)) ) );} 
+  bool AdDescribe(AdDesc &d) const { d.a=a0; d.b=a1; d.ta=AdTypeOf<A0>::v; d.tb=AdTypeOf<A1>::v; return AdSetF2(d,f); }
     bool MeshIndependent() const 
       {return E::MeshIndependent() && a0->MeshIndependent() && a1->MeshIndependent();} //
  
@@ -1236,6 +1270,7 @@ class E_F0_Func1 :public  E_F0 { public:
    E_F0 *a;
    AnyType operator()(Stack s)  const {return f(s,(*a)(s));}
    E_F0_Func1( Function1 f1,E_F0 *aa) : f(f1),a(aa){}
+   bool AdDescribe(AdDesc &d) const { d.kind=AdDesc::FUNC1S; d.a=a; d.fn=(const void*)f; return true; }
    bool EvaluableWithOutStack() const {return a->EvaluableWithOutStack();} // 
    bool MeshIndependent() const {return a->MeshIndependent();} // 
    int compare (const E_F0 *t) const { 
@@ -1295,6 +1330,7 @@ template<class R> class EConstant:public E_F0
   public:
   AnyType operator()(Stack ) const { /*cout << " ()" << v << endl*/ return SetAny<R>(v);}
   EConstant(const R & o):v(o) { /*cout << "New constant " << o << endl;*/}
+  bool AdDescribe(AdDesc &d) const { return AdSetConst(d,v); }
   bool EvaluableWithOutStack() const {return true;} //   
   operator aType () const { return atype<R>();}
      bool Zero()const  { return v == R();}
@@ -1430,14 +1466,16 @@ class ListOfInst :
   Expression   *   list;
   int   *   linenumber;
   int * lsldel;
+  int * linelo;  // debugger only (ff_dbg_active): first source line of each statement
+  int * fileid;  // debugger only (ff_dbg_active): source file id of each statement, see ff_dbg_registerFile
   const int nx;
   vectorOfInst * atclose;  // Sep 2017 FH
     // add sep. 2016 FH
 
 public:
-   
-  ListOfInst():n(0),list(nullptr),linenumber(nullptr),lsldel(nullptr),nx(10),atclose(nullptr){}
-  ListOfInst(int nn):n(0),list(nullptr),linenumber(nullptr),lsldel(nullptr),nx(nn?nn:10),atclose(nullptr) {}
+
+  ListOfInst():n(0),list(nullptr),linenumber(nullptr),lsldel(nullptr),linelo(nullptr),fileid(nullptr),nx(10),atclose(nullptr){}
+  ListOfInst(int nn):n(0),list(nullptr),linenumber(nullptr),lsldel(nullptr),linelo(nullptr),fileid(nullptr),nx(nn?nn:10),atclose(nullptr) {}
   void Add(const C_F0 & ins); 
 
   /// <<ListOfInst::operator()>> implemented at [[file:AFunction2.cpp::ListOfInst::operator()]]
@@ -1459,8 +1497,12 @@ public:
     list=nullptr;
     if(linenumber)  delete[] linenumber;
     if(lsldel)      delete[] lsldel;
+    if(fileid)      delete[] fileid;
+    if(linelo)      delete[] linelo;
     linenumber=nullptr;
     lsldel=nullptr;
+    fileid=nullptr;
+    linelo=nullptr;
   }
 };
 
@@ -2243,7 +2285,71 @@ template<class T>
    C_F0 Find(const char * k) const  {return table.Find(k);}
    ~Block(); //{}
     int nIdWithDelete() const { return table.nIdWithDelete;}
-}; 
+
+   // pause()/debug console support (see AFunction.cpp OneOperatorPause):
+   // a block chain marked keepAliveForPause survives Block::snewclose()
+   // (intentionally leaked, not deleted) so pause()'s captured `currentblock`
+   // -- taken at PARSE time, when its enclosing scope is still open -- stays
+   // a valid pointer at EVAL time, once parsing of the whole file (and thus
+   // the normal close of every block, including this one) has long since
+   // finished. keepAliveChainForPause() marks this block and every ancestor
+   // so name resolution (Find) still works all the way up to the global
+   // scope for whatever was already declared at the pause() call site.
+   bool keepAliveForPause;
+   void keepAliveChainForPause() {
+     keepAliveForPause=true;
+     if (fatherblock) fatherblock->keepAliveChainForPause();
+   }
+};
+
+// see AFunction.cpp: shared entry point for pause()'s debug console, also
+// invoked by the Ctrl-C (SIGINT) interrupt check in AFunction2.cpp's
+// ListOfInst::operator() to open the same console when the user halts a
+// running script. capturedBlock is nullptr for that interrupt case (no
+// compile-time Block exists for an asynchronously requested break point).
+void RunPauseConsole(Stack stack, Block *capturedBlock);
+
+// ---- VSCode debugger support (implemented in AFunction.cpp) --------------
+// Off unless the environment variable FF_DEBUG_SOCKET names a Unix socket
+// that a debug adapter is listening on (see vscode/README.md for the
+// wire protocol). When off, the only cost anywhere is one test of this bool
+// per statement in ListOfInst::operator().
+extern bool ff_dbg_active;
+// The script's top-level scope (kept alive after parsing, see Block::open) and
+// the stack of a pause()/debugger snippet while one is compiling (else null).
+extern Block *ff_dbg_rootBlock;
+extern Stack ff_pauseNestedStack;
+// Set by the grammar's `instructions` actions right before a statement is
+// added to its list: was a lookahead token already read by the parser?
+extern bool ff_dbg_lookahead;
+// Number of statements added to any ListOfInst so far (debugger only): lets the
+// lexer/Add tell whether a statement contains other statements.
+extern long ff_dbg_addCount;
+// Registers a source file name (as given to the lexer) and returns its id.
+int  ff_dbg_registerFile(const std::string &name);
+// Called once per executed statement when ff_dbg_active: [lo,hi] is the
+// range of source lines the statement itself covers (lo = its first token's
+// line, hi = the line recorded at parse time, i.e. its last), and gaplo is
+// the line just after the previous statement (used only for breakpoint
+// hit-testing). nested: the statement contains other statements (for, if,
+// blocks...), which are stops of their own, so a breakpoint on one of THEIR
+// lines must not also stop here: only the header part counts for it.
+void ff_dbg_statement(Stack s,int fileid,int lo,int hi,int gaplo,bool nested);
+// Call-stack bookkeeping mirrored from E_Routine::operator() (debugstack).
+void ff_dbg_pushCall();
+void ff_dbg_popCall();
+// Sends "exited" to the adapter when the top-level statement list ends:
+// the first ListOfInst executed once debugging is on IS the top-level one.
+// It also counts how deeply ListOfInst::operator() calls are nested.
+bool ff_dbg_enter(const void *list);   // returns true iff this is the top-level list
+void ff_dbg_leave(bool top);
+struct FFDbgTopGuard {
+  bool counted, top;
+  explicit FFDbgTopGuard(const void *list) : counted(false), top(false) {
+    if (ff_dbg_active) { counted=true; top=ff_dbg_enter(list); }
+  }
+  ~FFDbgTopGuard() { if (counted) ff_dbg_leave(top); }
+};
 
 
 
@@ -2596,6 +2702,7 @@ class  OneBinaryOperator : public OneOperator{
     AnyType eval(Stack s, bool & meshidenp)  const 
     {return  MIx::eval(s,this,a,b,meshidenp);}
     // fi optime 
+    bool AdDescribe(AdDesc &d) const { d.kind=AdKindOf<C>::v; d.a=a; d.b=b; d.ta=AdTypeOf<A>::v; d.tb=AdTypeOf<B>::v; return d.kind!=AdDesc::NONE; }
     Op(Expression aa,Expression bb) : a(aa),b(bb) {} 
     bool MeshIndependent() const { return MI::MeshIndependent(a,b);}
     bool ReadOnly() const { return MI::ReadOnly()  ;} 
@@ -2791,6 +2898,7 @@ class Unary_Op : public E_F0 { public:
         { return  SetAny<R>( C::f(GetAny<A>((*a)(s)))) ;}
         
        Unary_Op(Expression aa) : a(aa) {} 
+       bool AdDescribe(AdDesc &d) const { d.kind=AdKindOf<C>::v; d.a=a; d.ta=AdTypeOf<A>::v; return d.kind!=AdDesc::NONE; }
       
        int compare (const E_F0 *t) const { 
            int rr;

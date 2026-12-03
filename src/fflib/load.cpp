@@ -107,15 +107,23 @@ bool load (string ss) {
         }
 #elif _WIN32
         {
-          HINSTANCE mod = LoadLibrary(s.c_str());
-          if (verbosity > 9) cout << " test LoadLibrary(" << s << ") = " << mod << endl;
+          // Always load by absolute path: for a bare name LoadLibrary searches
+          // PATH and would pick the plugins of another FreeFEM installation,
+          // built for another interpreter (crash).
+          char full[MAX_PATH];
+          const DWORD nfull = GetFullPathNameA(s.c_str(), MAX_PATH, full, NULL);
+          if (nfull == 0 || nfull >= MAX_PATH) continue;
+          string file(full);
+          if (GetFileAttributesA(file.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+          HINSTANCE mod = LoadLibraryA(file.c_str());
+          if (verbosity > 9) cout << " test LoadLibrary(" << file << ") = " << mod << endl;
           if (mod == 0) {
             DWORD merr = GetLastError();
             if (verbosity > 19)
               cerr << "\n try loadLibary: " << s << "\n\t fail: " << merr << endl;
           } else {
             if (verbosity && (mpirank == 0))
-              cout << "(load: loadLibary " << s << " = " << handle << ")";
+              cout << "(load: loadLibary " << file << ")";
             callInitsFunct(); // [[file:InitFunct.cpp::callInitsFunct]]
             return mod;
           }
