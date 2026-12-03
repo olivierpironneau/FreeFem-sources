@@ -1050,4 +1050,13 @@ class Transpose{ public:
   template<class TT> Transpose( TT * v) : t(*v) {}  
   operator const T & () const {return t;}
 };
+
+// ---- automatic differentiation (ffad.cpp): which functors are real arithmetic
+template<class A,class B> struct AdKindOf<Op2_add<double,A,B> > { enum { v = AdDesc::ADD }; };
+template<class A,class B> struct AdKindOf<Op2_sub<double,A,B> > { enum { v = AdDesc::SUB }; };
+template<class A,class B> struct AdKindOf<Op2_mul<double,A,B> > { enum { v = AdDesc::MUL }; };
+template<class A,class B> struct AdKindOf<Op2_div<double,A,B> > { enum { v = AdDesc::DIV }; };
+template<class A,class B> struct AdKindOf<Op2_pow<double,A,B> > { enum { v = AdDesc::POW }; };
+template<class A>         struct AdKindOf<Op1_neg<double,A> >   { enum { v = AdDesc::NEG }; };
+
 #endif

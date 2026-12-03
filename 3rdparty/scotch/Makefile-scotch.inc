@@ -9,9 +9,9 @@ OBJ	= .o
 AR	= @AR@
 ARFLAGS	= @ARFLAGS@
 CAT	= cat
-CCS     = @CC@
+CCS = /opt/homebrew/opt/gcc/bin/gcc-16 -std=gnu11
 CCP	= @MPICC@
-CCD     = @CC@ -I'@MPI_INC_DIR@'
+CCD = /opt/homebrew/opt/gcc/bin/gcc-16 -std=gnu11
 FFINTSCOTCH = -DINTSIZE32 -DIDXSIZE32 -g
 # FFCS - 16/4/13 - some plain C files seem to need access to mpi.h too
 

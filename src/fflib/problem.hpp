@@ -610,6 +610,7 @@ public:
   template<class R>    // TODO if coupling FE wit problem
   AnyType evalComposite(Stack stack,DataComposite *data, CountPointer<MatriceCreuse<R> > & dataA) const;
   AnyType operator()(Stack stack) const; // move in Problem.cpp  dec. 2018 FH
+  AnyType run(Stack stack) const;        // the assembly + solve itself (operator() adds the AD tangents, ffad_fem.cpp)
 
   bool Empty() const {return false;}
   size_t nbitem() const { return Nitem;}
@@ -621,6 +622,13 @@ class Solve : public Problem { public:
   Solve(const C_args * ca,const ListOfId &l,size_t & top)
     : Problem(new C_args(*ca),l,top) {}
 };
+
+// ---- automatic differentiation of solve (ffad_fem.cpp) ----
+class Problem;
+void ff_ad_solve_tangents(const ::Problem *primal, const C_args *ca, const ListOfId &l, size_t &top);
+void ff_ad_init_tangents(const ::Problem *primal, Stack s);
+void ff_ad_run_tangents(const ::Problem *primal, Stack s);
+void ff_ad_destroy_tangents(const ::Problem *primal, Stack s);
 
 class FormBilinear : public E_F0mps { public:
   typedef const FormBilinear* Result;
@@ -1001,7 +1009,7 @@ class IntFunction  : public E_F0mps { public:
   static ArrayOfaType  typeargs() { return ArrayOfaType(atype<A>(),atype<B>());}// all type
   AnyType operator()(Stack ) const;
   static  E_F0 * f(const basicAC_F0 & args) { return new IntFunction(args);}
-  //  IntFunction(A a,Expression bb) : di(a),fonc(bb) {}
+  IntFunction(A a, Expression bb) : di(a), fonc(bb) {}   // used by ffad (derivative of an integral)
    operator aType () const { return atype<Result>();}
 
 };
@@ -1060,6 +1068,7 @@ public:
   const C_args * ca = dynamic_cast<const C_args *>(c.LeftValue());
   Problem * pb=new Problem(ca,*l,top);
   SHOWVERB(cout << "solve:SetParam " << ca << " pb=" << pb << endl);
+  ff_ad_solve_tangents(pb,ca,*l,top); // derivative problems, if paramderiv is active
 
   return Type_Expr(this,pb);
 
@@ -1069,6 +1078,7 @@ public:
     const Problem * a;
     AnyType operator()(Stack s)  const {
       a->init(s);
+      ff_ad_init_tangents(a,s);
       return exec_init ? (*a)(s) : Nothing ;
     }
     SolveInit(const Type_Expr &  te) : a(dynamic_cast<const Problem *>(te.second))
@@ -1084,6 +1094,7 @@ public:
       ffassert(a);}
 
     AnyType operator()(Stack s)  const {
+      ff_ad_destroy_tangents(a,s);
       a->destroy(s);
       return Nothing;
     }};

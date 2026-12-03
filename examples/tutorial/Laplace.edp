@@ -1,3 +1,4 @@
+load "MUMPS" 
  mesh Th=square(10,10);
  fespace Vh(Th,P1);     // P1 FE space
  Vh uh,vh;              // unkown and test function. 

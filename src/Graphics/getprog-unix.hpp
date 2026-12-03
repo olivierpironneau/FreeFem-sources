@@ -277,6 +277,28 @@ check_plugin=0; // no pluging to check ..
   if (!progffglut && !noffglut)
     progffglut = ffglut;
 
+#ifdef _WIN32
+  // popen() goes through cmd.exe: look for the default viewer next to the
+  // interpreter (not only through PATH) and quote a path containing spaces
+  static std::string glutCommand;
+  if (progffglut && mpirank == 0) {
+    glutCommand = progffglut;
+    if (progffglut == ffglut) {
+      char exe[MAX_PATH];
+      const DWORD n = GetModuleFileNameA(NULL, exe, MAX_PATH);
+      if (n > 0 && n < MAX_PATH) {
+        const std::string self(exe, n);
+        const std::string beside = self.substr(0, self.find_last_of("\\/") + 1) + ffglut;
+        if (GetFileAttributesA(beside.c_str()) != INVALID_FILE_ATTRIBUTES) glutCommand = beside;
+      }
+    }
+    if (glutCommand.find(' ') != std::string::npos && glutCommand[0] != '"' &&
+        GetFileAttributesA(glutCommand.c_str()) != INVALID_FILE_ATTRIBUTES)
+      glutCommand = "\"" + glutCommand + "\"";
+    progffglut = glutCommand.c_str();
+  }
+#endif
+
   if (progffglut && mpirank == 0) {
     // FFCS: divert stream to FFCS
     ThePlotStream = ffapi::ff_popen(progffglut, "w");

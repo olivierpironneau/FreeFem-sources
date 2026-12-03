@@ -13348,6 +13348,13 @@ int dimProblem(const ListOfId &l)
 
 AnyType Problem::operator()(Stack stack) const
 {
+    AnyType r=run(stack);
+    ff_ad_run_tangents(this,stack); // no-op unless paramderiv(...) is active
+    return r;
+}
+
+AnyType Problem::run(Stack stack) const
+{
     if(dim==2) {
         Data<FESpace> *data= dataptr(stack);
         if (complextype)
